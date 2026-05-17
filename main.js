@@ -31,14 +31,16 @@ const restitution = 0.99;
 const setupSlider = (id, uiId, callback) => {
     const slider = document.getElementById(id);
     const display = document.getElementById(uiId);
-    slider.oninput = (e) => {
-        const val = parseFloat(e.target.value);
-        display.innerText = val;
-        callback(val);
-    };
+    if (slider && display) {
+        slider.oninput = (e) => {
+            const val = parseFloat(e.target.value);
+            display.innerText = val;
+            callback(val);
+        };
+    }
 };
 
-setupSlider('slider-g', 'ui-val-g', (v) => { g = v; document.getElementById('val-g-stat').innerText = v; });
+setupSlider('slider-g', 'ui-val-g', (v) => { g = v; const el = document.getElementById('val-g-stat'); if(el) el.innerText = v; });
 setupSlider('slider-l', 'ui-val-l', (v) => { stringLength = v; });
 setupSlider('slider-m', 'ui-val-m', (v) => { mass = v; });
 setupSlider('slider-d', 'ui-val-d', (v) => { damping = v; });
@@ -46,9 +48,11 @@ setupSlider('slider-ts', 'ui-val-ts', (v) => { timeScale = v; });
 
 // منع تداخل حركة الكاميرا مع السلايدرز
 const uiLayer = document.getElementById('ui-layer');
-['mousedown', 'mousemove', 'mouseup'].forEach(evt => {
-    uiLayer.addEventListener(evt, (e) => e.stopPropagation());
-});
+if (uiLayer) {
+    ['mousedown', 'mousemove', 'mouseup'].forEach(evt => {
+        uiLayer.addEventListener(evt, (e) => e.stopPropagation());
+    });
+}
 
 // --- بناء الأجسام ---
 const metalMat = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, metalness: 0.9, roughness: 0.1 });
@@ -77,39 +81,104 @@ function init() {
         const s1 = new THREE.Line(new THREE.BufferGeometry(), stringMat);
         const s2 = new THREE.Line(new THREE.BufferGeometry(), stringMat);
         scene.add(s1); scene.add(s2);
+        
         pendulums.push({
             mesh: sphere, s1: s1, s2: s2,
             originX: startX + (i * radius * 2),
-            angle: (i === 0) ? -Math.PI / 3 : 0, aVel: 0
+            angle: 0, aVel: 0,
+            isDragged: false 
         });
     }
 }
 init();
-document.getElementById('reset-btn').onclick = init;
+const resetBtn = document.getElementById('reset-btn');
+if (resetBtn) resetBtn.onclick = init;
 
-// تحكم الكاميرا
+
 let isDown = false, prev = { x: 0, y: 0 }, rot = { x: 0, y: 0.3 };
-window.onmousedown = () => isDown = true;
-window.onmouseup = () => isDown = false;
-window.onmousemove = (e) => {
-    if (isDown) { rot.x -= (e.clientX - prev.x) * 0.01; rot.y += (e.clientY - prev.y) * 0.01; }
-    prev = { x: e.clientX, y: e.clientY };
-};
+let selectedBall = null; 
 
-// --- حلقة المحاكاة ---
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+
+window.addEventListener('mousedown', (e) => {
+    
+    mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+    mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    
+    raycaster.setFromCamera(mouse, camera);
+    
+   
+    const ballMeshes = pendulums.map(p => p.mesh);
+    const intersects = raycaster.intersectObjects(ballMeshes);
+    
+    if (intersects.length > 0) {
+        // العثور على البندول المرتبط بالمجسم الذي تم الضغط عليه
+        selectedBall = pendulums.find(p => p.mesh === intersects[0].object);
+        selectedBall.isDragged = true;
+        selectedBall.aVel = 0; 
+    } else {
+        isDown = true; // إذا لم يضغط على كرة، يتم تحريك الكاميرا
+    }
+    prev = { x: e.clientX, y: e.clientY };
+});
+
+window.addEventListener('mousemove', (e) => {
+    if (selectedBall) {
+        
+        mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+        mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+        
+        raycaster.setFromCamera(mouse, camera);
+        
+        
+        const planeZ = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+        const targetTarget = new THREE.Vector3();
+        raycaster.ray.intersectPlane(planeZ, targetTarget);
+        
+        
+        let dx = targetTarget.x - selectedBall.originX;
+        
+       
+        dx = Math.max(-stringLength * 0.99, Math.min(stringLength * 0.99, dx));
+        
+       
+        selectedBall.angle = Math.asin(dx / stringLength);
+        selectedBall.aVel = 0; 
+    } else if (isDown) {
+        
+        rot.x -= (e.clientX - prev.x) * 0.01;
+        rot.y += (e.clientY - prev.y) * 0.01;
+    }
+    prev = { x: e.clientX, y: e.clientY };
+});
+
+window.addEventListener('mouseup', () => {
+    if (selectedBall) {
+        selectedBall.isDragged = false;
+        selectedBall = null; 
+    }
+    isDown = false;
+});
+
+// --- حلقة المحاكاة والتحديث ---
 function animate() {
     requestAnimationFrame(animate);
     
+    // تحديث موقع الكاميرا
     camera.position.set(35 * Math.sin(rot.x) * Math.cos(rot.y), 35 * Math.sin(rot.y) + 10, 35 * Math.cos(rot.x) * Math.cos(rot.y));
     camera.lookAt(0, 5, 0);
 
     const dt = 0.016 * timeScale;
     let totalPE = 0, totalKE = 0, totalMom = 0;
 
+    
     for (let p of pendulums) {
-        let acc = -(g / stringLength) * Math.sin(p.angle);
-        p.aVel = (p.aVel + acc * dt) * damping;
-        p.angle += p.aVel * dt;
+        if (!p.isDragged) {
+            let acc = -(g / stringLength) * Math.sin(p.angle);
+            p.aVel = (p.aVel + acc * dt) * damping;
+            p.angle += p.aVel * dt;
+        }
 
         let x = p.originX + stringLength * Math.sin(p.angle);
         let y = 12 - stringLength * Math.cos(p.angle);
@@ -125,23 +194,33 @@ function animate() {
         totalMom += Math.abs(mass * v);
     }
 
+    // حساب التصادمات بين الكرات
     for (let i = 0; i < numBalls - 1; i++) {
         let p1 = pendulums[i], p2 = pendulums[i+1];
         let d = p2.mesh.position.x - p1.mesh.position.x;
         if (d < radius * 2) {
             let v1 = p1.aVel, v2 = p2.aVel;
-            p1.aVel = v2 * restitution;
-            p2.aVel = v1 * restitution;
+            
+            
+            if (!p1.isDragged) p1.aVel = v2 * restitution;
+            if (!p2.isDragged) p2.aVel = v1 * restitution;
+            
             let corr = (radius * 2 - d) / 2 / stringLength;
-            p1.angle -= corr; p2.angle += corr;
+            if (!p1.isDragged) p1.angle -= corr; 
+            if (!p2.isDragged) p2.angle += corr;
         }
     }
 
-    // تحديث لوحة الإحصائيات لحظياً
-    document.getElementById('val-pe').innerText = totalPE.toFixed(2);
-    document.getElementById('val-ke').innerText = totalKE.toFixed(2);
-    document.getElementById('val-te').innerText = (totalPE + totalKE).toFixed(2);
-    document.getElementById('val-mom').innerText = totalMom.toFixed(2);
+    
+    const peEl = document.getElementById('val-pe');
+    const keEl = document.getElementById('val-ke');
+    const teEl = document.getElementById('val-te');
+    const momEl = document.getElementById('val-mom');
+    
+    if (peEl) peEl.innerText = totalPE.toFixed(2);
+    if (keEl) keEl.innerText = totalKE.toFixed(2);
+    if (teEl) teEl.innerText = (totalPE + totalKE).toFixed(2);
+    if (momEl) momEl.innerText = totalMom.toFixed(2);
 
     renderer.render(scene, camera);
 }
