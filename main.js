@@ -5,6 +5,7 @@ scene.fog = new THREE.FogExp2(0x111111, 0.02);
 
 const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
 camera.position.set(0, 12, 35);
+camera.lookAt(0, 5, 0);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -17,17 +18,23 @@ light.position.set(10, 20, 10);
 light.castShadow = true;
 scene.add(light);
 
-// --- المتغيرات الفيزيائية ---
+// --- المتغيرات الفيزيائية (تم ضبطها للحصول على حركة سريعة) ---
 let g = 9.81;
 let stringLength = 12;
 let mass = 1.0;
-let damping = 0.9995;
 let timeScale = 1.0;
 const numBalls = 5;
 const radius = 1.5;
-const restitution = 0.99;
+// restitution = 0.999 يجعل التصادم يكاد يكون تام المرونة (مهم جداً لارتفاع الكرة)
+const restitution = 0.999; 
 
-// --- ربط عناصر الواجهة وتحديث القيم لحظياً ---
+// --- ثوابت مقاومة الهواء (تم تخفيفها لمنع البطء) ---
+const rho = 1.225;
+const Cd = 0.01; // قيمة منخفضة جداً لتقليل الاحتكاك بالهواء
+const A = Math.PI * Math.pow(radius, 2);
+const dragScale = 0.01; // قيمة منخفضة جداً لضمان عدم وجود تخامد ملحوظ
+
+// --- ربط عناصر الواجهة ---
 const setupSlider = (id, uiId, callback) => {
     const slider = document.getElementById(id);
     const display = document.getElementById(uiId);
@@ -43,10 +50,8 @@ const setupSlider = (id, uiId, callback) => {
 setupSlider('slider-g', 'ui-val-g', (v) => { g = v; const el = document.getElementById('val-g-stat'); if(el) el.innerText = v; });
 setupSlider('slider-l', 'ui-val-l', (v) => { stringLength = v; });
 setupSlider('slider-m', 'ui-val-m', (v) => { mass = v; });
-setupSlider('slider-d', 'ui-val-d', (v) => { damping = v; });
 setupSlider('slider-ts', 'ui-val-ts', (v) => { timeScale = v; });
 
-// منع تداخل حركة الكاميرا مع السلايدرز
 const uiLayer = document.getElementById('ui-layer');
 if (uiLayer) {
     ['mousedown', 'mousemove', 'mouseup'].forEach(evt => {
@@ -54,7 +59,7 @@ if (uiLayer) {
     });
 }
 
-// --- بناء الأجسام ---
+// --- بناء الأجسام الصلبة ---
 const metalMat = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, metalness: 0.9, roughness: 0.1 });
 const frameMat = new THREE.MeshStandardMaterial({ color: 0x333333, metalness: 0.5, roughness: 0.5 });
 const stringMat = new THREE.LineBasicMaterial({ color: 0x888888 });
@@ -70,6 +75,7 @@ const createBar = (y, z) => {
 };
 createBar(12, 3); createBar(12, -3);
 
+// --- تهيئة البندولات ---
 let pendulums = [];
 function init() {
     pendulums.forEach(p => { scene.remove(p.mesh); scene.remove(p.s1); scene.remove(p.s2); });
@@ -85,8 +91,10 @@ function init() {
         pendulums.push({
             mesh: sphere, s1: s1, s2: s2,
             originX: startX + (i * radius * 2),
-            angle: 0, aVel: 0,
-            isDragged: false 
+            angle: 0,
+            aVel: 0,
+            tension: 0,
+            isDragged: false
         });
     }
 }
@@ -94,134 +102,100 @@ init();
 const resetBtn = document.getElementById('reset-btn');
 if (resetBtn) resetBtn.onclick = init;
 
-
+// --- نظام التفاعل (Raycasting) ---
 let isDown = false, prev = { x: 0, y: 0 }, rot = { x: 0, y: 0.3 };
-let selectedBall = null; 
-
+let selectedBall = null;
 const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2();
 
 window.addEventListener('mousedown', (e) => {
-    
     mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
     mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
-    
     raycaster.setFromCamera(mouse, camera);
-    
-   
-    const ballMeshes = pendulums.map(p => p.mesh);
-    const intersects = raycaster.intersectObjects(ballMeshes);
-    
+    const intersects = raycaster.intersectObjects(pendulums.map(p => p.mesh));
     if (intersects.length > 0) {
-        // العثور على البندول المرتبط بالمجسم الذي تم الضغط عليه
         selectedBall = pendulums.find(p => p.mesh === intersects[0].object);
         selectedBall.isDragged = true;
-        selectedBall.aVel = 0; 
+        selectedBall.aVel = 0;
     } else {
-        isDown = true; // إذا لم يضغط على كرة، يتم تحريك الكاميرا
+        isDown = true;
     }
     prev = { x: e.clientX, y: e.clientY };
 });
 
 window.addEventListener('mousemove', (e) => {
     if (selectedBall) {
-        
         mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
         mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
-        
         raycaster.setFromCamera(mouse, camera);
-        
-        
-        const planeZ = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
         const targetTarget = new THREE.Vector3();
-        raycaster.ray.intersectPlane(planeZ, targetTarget);
-        
-        
-        let dx = targetTarget.x - selectedBall.originX;
-        
-       
-        dx = Math.max(-stringLength * 0.99, Math.min(stringLength * 0.99, dx));
-        
-       
+        raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), targetTarget);
+        let dx = Math.max(-stringLength * 0.99, Math.min(stringLength * 0.99, targetTarget.x - selectedBall.originX));
         selectedBall.angle = Math.asin(dx / stringLength);
-        selectedBall.aVel = 0; 
+        selectedBall.aVel = 0;
     } else if (isDown) {
-        
         rot.x -= (e.clientX - prev.x) * 0.01;
         rot.y += (e.clientY - prev.y) * 0.01;
     }
     prev = { x: e.clientX, y: e.clientY };
 });
 
-window.addEventListener('mouseup', () => {
-    if (selectedBall) {
-        selectedBall.isDragged = false;
-        selectedBall = null; 
-    }
-    isDown = false;
-});
+window.addEventListener('mouseup', () => { if (selectedBall) { selectedBall.isDragged = false; selectedBall = null; } isDown = false; });
 
-// --- حلقة المحاكاة والتحديث ---
+// --- الحلقة الفيزيائية ---
+const clock = new THREE.Clock();
+
 function animate() {
     requestAnimationFrame(animate);
-    
-    // تحديث موقع الكاميرا
     camera.position.set(35 * Math.sin(rot.x) * Math.cos(rot.y), 35 * Math.sin(rot.y) + 10, 35 * Math.cos(rot.x) * Math.cos(rot.y));
     camera.lookAt(0, 5, 0);
 
-    const dt = 0.016 * timeScale;
+    let dt = Math.min(clock.getDelta() * timeScale, 0.05);
     let totalPE = 0, totalKE = 0, totalMom = 0;
 
-    
     for (let p of pendulums) {
+        let vLine = p.aVel * stringLength;
         if (!p.isDragged) {
-            let acc = -(g / stringLength) * Math.sin(p.angle);
-            p.aVel = (p.aVel + acc * dt) * damping;
+            let Fg = -mass * g * Math.sin(p.angle);
+            // تطبيق مقاومة هواء خفيفة جداً
+            let Fd = -Math.sign(vLine) * (0.5 * Cd * rho * A * (vLine * vLine) * dragScale);
+            p.aVel += ((Fg + Fd) / (mass * stringLength)) * dt;
             p.angle += p.aVel * dt;
         }
 
         let x = p.originX + stringLength * Math.sin(p.angle);
         let y = 12 - stringLength * Math.cos(p.angle);
         p.mesh.position.set(x, y, 0);
-
         p.s1.geometry.setFromPoints([new THREE.Vector3(p.originX, 12, 3), new THREE.Vector3(x, y, 0)]);
         p.s2.geometry.setFromPoints([new THREE.Vector3(p.originX, 12, -3), new THREE.Vector3(x, y, 0)]);
 
-        let h = stringLength * (1 - Math.cos(p.angle));
-        let v = p.aVel * stringLength;
-        totalPE += mass * g * h;
-        totalKE += 0.5 * mass * v * v;
-        totalMom += Math.abs(mass * v);
+        totalPE += mass * g * (stringLength * (1 - Math.cos(p.angle)));
+        totalKE += 0.5 * mass * (vLine * vLine);
+        totalMom += Math.abs(mass * vLine);
     }
 
-    // حساب التصادمات بين الكرات
+    // تصادمات مرنة جداً
     for (let i = 0; i < numBalls - 1; i++) {
         let p1 = pendulums[i], p2 = pendulums[i+1];
         let d = p2.mesh.position.x - p1.mesh.position.x;
         if (d < radius * 2) {
             let v1 = p1.aVel, v2 = p2.aVel;
-            
-            
-            if (!p1.isDragged) p1.aVel = v2 * restitution;
-            if (!p2.isDragged) p2.aVel = v1 * restitution;
-            
+            // تبادل سرعات مباشر مع معامل استرداد عالٍ (يمنع ضياع الطاقة)
+            if (!p1.isDragged && !p2.isDragged) {
+                p1.aVel = v2 * restitution;
+                p2.aVel = v1 * restitution;
+            }
+            // تصحيح موقع لمنع الالتصاق
             let corr = (radius * 2 - d) / 2 / stringLength;
-            if (!p1.isDragged) p1.angle -= corr; 
+            if (!p1.isDragged) p1.angle -= corr;
             if (!p2.isDragged) p2.angle += corr;
         }
     }
 
-    
-    const peEl = document.getElementById('val-pe');
-    const keEl = document.getElementById('val-ke');
-    const teEl = document.getElementById('val-te');
-    const momEl = document.getElementById('val-mom');
-    
-    if (peEl) peEl.innerText = totalPE.toFixed(2);
-    if (keEl) keEl.innerText = totalKE.toFixed(2);
-    if (teEl) teEl.innerText = (totalPE + totalKE).toFixed(2);
-    if (momEl) momEl.innerText = totalMom.toFixed(2);
-
+    document.getElementById('val-pe').innerText = totalPE.toFixed(2);
+    document.getElementById('val-ke').innerText = totalKE.toFixed(2);
+    document.getElementById('val-te').innerText = (totalPE + totalKE).toFixed(2);
+    document.getElementById('val-mom').innerText = totalMom.toFixed(2);
     renderer.render(scene, camera);
 }
 animate();

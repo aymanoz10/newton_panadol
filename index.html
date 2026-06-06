@@ -7,51 +7,20 @@
     <style>
         body { margin: 0; overflow: hidden; background-color: #1a1a1a; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: white; }
         #canvas-container { width: 100vw; height: 100vh; display: block; }
-        
-        /* لوحة التحكم الجانبية */
-        #ui-layer {
-            position: absolute; top: 15px; right: 15px;
-            background: rgba(0, 0, 0, 0.85); padding: 20px;
-            border-radius: 12px; border: 1px solid #00ffcc;
-            width: 280px; backdrop-filter: blur(10px); z-index: 10;
-        }
-
-        /* لوحة الإحصائيات */
-        #stats-layer {
-            position: absolute; top: 15px; left: 15px;
-            background: rgba(0, 0, 0, 0.7); padding: 15px;
-            border-radius: 10px; border-left: 5px solid #ffcc00;
-            min-width: 220px; pointer-events: none;
-        }
-
+        #ui-layer { position: absolute; top: 15px; right: 15px; background: rgba(0, 0, 0, 0.85); padding: 20px; border-radius: 12px; border: 1px solid #00ffcc; width: 280px; backdrop-filter: blur(10px); z-index: 10; }
+        #stats-layer { position: absolute; top: 15px; left: 15px; background: rgba(0, 0, 0, 0.7); padding: 15px; border-radius: 10px; border-left: 5px solid #ffcc00; min-width: 220px; pointer-events: none; }
         h2, h3 { margin: 0 0 10px 0; color: #00ffcc; font-size: 1.1rem; border-bottom: 1px solid #333; padding-bottom: 5px; }
         .control-group { margin-bottom: 15px; }
-        
-        label { display: block; font-size: 0.85rem; margin-bottom: 8px; color: #bbb; position: relative; }
-        
-        /* عرض القيمة بجانب المنزلق */
-        .slider-value {
-            float: left; color: #00ffcc; font-weight: bold;
-            background: rgba(255, 255, 255, 0.1); padding: 1px 6px;
-            border-radius: 4px; font-family: monospace; font-size: 0.9rem;
-        }
-
+        label { display: block; font-size: 0.85rem; margin-bottom: 8px; color: #bbb; }
+        .slider-value { float: left; color: #00ffcc; font-weight: bold; background: rgba(255, 255, 255, 0.1); padding: 1px 6px; border-radius: 4px; font-family: monospace; font-size: 0.9rem; }
         input[type="range"] { width: 100%; accent-color: #00ffcc; cursor: pointer; }
-        
         .stat-line { font-family: 'Courier New', monospace; font-size: 0.85rem; margin: 6px 0; display: flex; justify-content: space-between; }
         .stat-val { color: #ffcc00; font-weight: bold; }
-
-        #reset-btn {
-            width: 100%; padding: 12px; background: #00ffcc;
-            color: #000; border: none; border-radius: 6px;
-            font-weight: bold; cursor: pointer; transition: 0.3s; margin-top: 10px;
-        }
-        #reset-btn:hover { background: #00ccaa; box-shadow: 0 0 15px rgba(0,255,204,0.4); transform: translateY(-2px); }
+        #reset-btn { width: 100%; padding: 12px; background: #00ffcc; color: #000; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; transition: 0.3s; margin-top: 10px; }
     </style>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 </head>
 <body>
-
     <div id="stats-layer">
         <h3>المراقبة الفيزيائية</h3>
         <div class="stat-line">الجاذبية (g): <span id="val-g-stat" class="stat-val">9.81</span></div>
@@ -60,38 +29,26 @@
         <div class="stat-line">الطاقة الكلية: <span id="val-te" class="stat-val">0</span> J</div>
         <div class="stat-line">الزخم الكلي (P): <span id="val-mom" class="stat-val">0</span></div>
     </div>
-
     <div id="ui-layer">
         <h2>إعدادات التجربة</h2>
-        
         <div class="control-group">
             <label>الجاذبية (g): <span id="ui-val-g" class="slider-value">9.81</span></label>
             <input type="range" id="slider-g" min="0" max="25" step="0.1" value="9.81">
         </div>
-
         <div class="control-group">
             <label>طول الخيط (L): <span id="ui-val-l" class="slider-value">12</span></label>
             <input type="range" id="slider-l" min="5" max="18" step="0.5" value="12">
         </div>
-
         <div class="control-group">
             <label>كتلة الكرات (m): <span id="ui-val-m" class="slider-value">1.0</span></label>
             <input type="range" id="slider-m" min="0.1" max="5" step="0.1" value="1.0">
         </div>
-
         <div class="control-group">
-            <label>التخميد (Damping): <span id="ui-val-d" class="slider-value">0.9995</span></label>
-            <input type="range" id="slider-d" min="0.99" max="1.0" step="0.0001" value="0.9995">
-        </div>
-
-        <div class="control-group">
-            <label>سرعة الوقت (Time Scale): <span id="ui-val-ts" class="slider-value">1.0</span></label>
+            <label>سرعة الوقت: <span id="ui-val-ts" class="slider-value">1.0</span></label>
             <input type="range" id="slider-ts" min="0.1" max="2.5" step="0.1" value="1.0">
         </div>
-
         <button id="reset-btn">إعادة المحاكاة</button>
     </div>
-
     <div id="canvas-container"></div>
     <script src="main.js"></script>
 </body>
